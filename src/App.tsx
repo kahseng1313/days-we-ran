@@ -1,0 +1,230 @@
+import { useEffect, useMemo, useState } from 'react'
+import { CalendarDays, Compass, PlusCircle, User } from 'lucide-react'
+import { RunDetailSheet } from './components/RunDetailSheet'
+import { DEFAULT_PROFILE, SEED_RUNS } from './data/seedRuns'
+import type { ProfileSettings, RunRecord, TabKey } from './types'
+import { summarizeMonth } from './utils/format'
+import { ArchiveView } from './views/ArchiveView'
+import { LogView } from './views/LogView'
+import { OverviewView } from './views/OverviewView'
+import { ProfileView } from './views/ProfileView'
+
+const RUNS_KEY = 'days-we-ran:runs:v1'
+const PROFILE_KEY = 'days-we-ran:profile:v1'
+
+function loadRuns(): RunRecord[] {
+  try {
+    const raw = localStorage.getItem(RUNS_KEY)
+    if (!raw) return SEED_RUNS
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : SEED_RUNS
+  } catch {
+    return SEED_RUNS
+  }
+}
+
+function loadProfile(): ProfileSettings {
+  try {
+    const raw = localStorage.getItem(PROFILE_KEY)
+    if (!raw) return DEFAULT_PROFILE
+    return { ...DEFAULT_PROFILE, ...JSON.parse(raw) }
+  } catch {
+    return DEFAULT_PROFILE
+  }
+}
+
+export function App() {
+  const [tab, setTab] = useState<TabKey>('overview')
+  const [runs, setRuns] = useState<RunRecord[]>(loadRuns)
+  const [profile, setProfile] = useState<ProfileSettings>(loadProfile)
+
+  // Default to Dec 2026 so the curated sample data displays richly on first load
+  const [cursor, setCursor] = useState<{ year: number; month: number }>({
+    year: 2026,
+    month: 11,
+  })
+  const [selectedRun, setSelectedRun] = useState<RunRecord | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RUNS_KEY, JSON.stringify(runs))
+    } catch {
+      // Ignore quota exceeded on very large photo previews
+    }
+  }, [runs])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(profile))
+    } catch {
+      // Ignore
+    }
+  }, [profile])
+
+  const showToast = (msg: string) => {
+    setToast(msg)
+    window.setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev))
+    }, 2400)
+  }
+
+  const changeMonth = (delta: number) => {
+    setCursor((prev) => {
+      const dt = new Date(prev.year, prev.month + delta, 1)
+      return { year: dt.getFullYear(), month: dt.getMonth() }
+    })
+  }
+
+  const prevDate = useMemo(
+    () => new Date(cursor.year, cursor.month - 1, 1),
+    [cursor.year, cursor.month]
+  )
+
+  const currentSummary = useMemo(
+    () => summarizeMonth(runs, cursor.year, cursor.month),
+    [runs, cursor.year, cursor.month]
+  )
+  const previousSummary = useMemo(
+    () => summarizeMonth(runs, prevDate.getFullYear(), prevDate.getMonth()),
+    [runs, prevDate]
+  )
+
+  const monthRuns = useMemo(
+    () =>
+      runs.filter((r) => {
+        const [y, m] = r.runDate.split('-').map(Number)
+        return y === cursor.year && m - 1 === cursor.month
+      }),
+    [runs, cursor.year, cursor.month]
+  )
+
+  const handleAddRun = (run: RunRecord) => {
+    setRuns((prev) => [run, ...prev])
+    const [y, m] = run.runDate.split('-').map(Number)
+    if (y && m) setCursor({ year: y, month: m - 1 })
+    setTab('overview')
+    showToast(`已记录 ${run.distanceKm.toFixed(1)} km`)
+  }
+
+  const handleDeleteRun = (id: string) => {
+    setRuns((prev) => prev.filter((r) => r.id !== id))
+    showToast('已删除该条记录')
+  }
+
+  const handleResetDemo = () => {
+    if (window.confirm('确定恢复到默认示例数据吗？本地新增的记录将被替换。')) {
+      setRuns(SEED_RUNS)
+      setProfile(DEFAULT_PROFILE)
+      setCursor({ year: 2026, month: 11 })
+      showToast('已恢复示例数据')
+    }
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="brand-mark">
+          <span className="brand-cn">我们跑过的日子</span>
+          <span className="brand-en">days we ran</span>
+        </div>
+        <span className="header-tag">{profile.groupName}</span>
+      </header>
+
+      <main className="app-main">
+        {tab === 'overview' && (
+          <OverviewView
+            year={cursor.year}
+            month={cursor.month}
+            onChangeMonth={changeMonth}
+            current={currentSummary}
+            previous={previousSummary}
+            goalKm={profile.monthlyGoalKm}
+            monthRuns={monthRuns}
+            onSelectRun={setSelectedRun}
+            onGoToArchive={() => setTab('archive')}
+            onGoToLog={() => setTab('log')}
+          />
+        )}
+
+        {tab === 'archive' && (
+          <ArchiveView
+            year={cursor.year}
+            month={cursor.month}
+            onChangeMonth={changeMonth}
+            allRuns={runs}
+            monthRuns={monthRuns}
+            onSelectRun={setSelectedRun}
+          />
+        )}
+
+        {tab === 'log' && <LogView onAddRun={handleAddRun} onToast={showToast} />}
+
+        {tab === 'profile' && (
+          <ProfileView
+            profile={profile}
+            runs={runs}
+            onUpdateProfile={setProfile}
+            onSimulateSync={handleAddRun}
+            onResetDemo={handleResetDemo}
+            onToast={showToast}
+          />
+        )}
+      </main>
+
+      <nav className="bottom-nav" aria-label="主导航">
+        <div className="bottom-nav-inner">
+          <button
+            type="button"
+            className={`nav-item ${tab === 'overview' ? 'active' : ''}`}
+            onClick={() => setTab('overview')}
+          >
+            <Compass size={19} strokeWidth={tab === 'overview' ? 2 : 1.6} />
+            <span>总览</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${tab === 'archive' ? 'active' : ''}`}
+            onClick={() => setTab('archive')}
+          >
+            <CalendarDays size={19} strokeWidth={tab === 'archive' ? 2 : 1.6} />
+            <span>存档</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${tab === 'log' ? 'active' : ''}`}
+            onClick={() => setTab('log')}
+          >
+            <PlusCircle size={19} strokeWidth={tab === 'log' ? 2 : 1.6} />
+            <span>记录</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${tab === 'profile' ? 'active' : ''}`}
+            onClick={() => setTab('profile')}
+          >
+            <User size={19} strokeWidth={tab === 'profile' ? 2 : 1.6} />
+            <span>我的</span>
+          </button>
+        </div>
+      </nav>
+
+      <RunDetailSheet
+        run={selectedRun}
+        onClose={() => setSelectedRun(null)}
+        onDelete={handleDeleteRun}
+      />
+
+      {toast && (
+        <div className="toast" role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default App
