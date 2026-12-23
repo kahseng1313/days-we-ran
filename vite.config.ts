@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  base: '/days-we-ran/',
   plugins: [
     react(),
     VitePWA({
@@ -17,10 +18,11 @@ export default defineConfig({
         background_color: '#F6F3ED',
         display: 'standalone',
         orientation: 'portrait',
-        start_url: '/',
+        start_url: '/days-we-ran/',
+        scope: '/days-we-ran/',
         icons: [
           {
-            src: '/icon.svg',
+            src: '/days-we-ran/icon.svg',
             sizes: 'any',
             type: 'image/svg+xml',
             purpose: 'any maskable',
