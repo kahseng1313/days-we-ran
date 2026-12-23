@@ -27,6 +27,13 @@ interface DbProfileRow {
   group_name: string
   monthly_goal_km: number | string
   sync_token: string
+  invite_verified?: boolean | null
+  invite_code_used?: string | null
+}
+
+export interface ProfileFetchResult {
+  profile: ProfileSettings
+  inviteVerified: boolean
 }
 
 function dataUrlToBlob(dataUrl: string): Blob {
@@ -51,23 +58,53 @@ export async function verifyInviteCode(code: string): Promise<boolean> {
   return Boolean(data)
 }
 
-export async function fetchProfile(userId: string): Promise<ProfileSettings | null> {
+export async function redeemInviteCode(code: string, nickname?: string): Promise<boolean> {
+  if (!supabase) return false
+  const { data, error } = await supabase.rpc('redeem_invite_code', {
+    input_code: code.trim(),
+    input_nickname: nickname?.trim() || null,
+  })
+  if (error) return false
+  return Boolean(data)
+}
+
+export async function fetchProfileWithStatus(userId: string): Promise<ProfileFetchResult | null> {
   if (!supabase) return null
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('profiles')
-    .select('id, nickname, group_name, monthly_goal_km, sync_token')
+    .select('id, nickname, group_name, monthly_goal_km, sync_token, invite_verified, invite_code_used')
     .eq('id', userId)
     .maybeSingle()
+
+  let legacySchema = false
+  if (error && error.message?.includes('invite_verified')) {
+    legacySchema = true
+    const fallback = await supabase
+      .from('profiles')
+      .select('id, nickname, group_name, monthly_goal_km, sync_token')
+      .eq('id', userId)
+      .maybeSingle()
+    data = fallback.data as typeof data
+    error = fallback.error
+  }
 
   if (error || !data) return null
   const row = data as DbProfileRow
   return {
-    nickname: row.nickname,
-    groupName: row.group_name,
-    inviteCode: 'RUN-2026-KL',
-    syncToken: row.sync_token,
-    monthlyGoalKm: Number(row.monthly_goal_km) || 80,
+    profile: {
+      nickname: row.nickname,
+      groupName: row.group_name,
+      inviteCode: row.invite_code_used || 'RUN-2026-KL',
+      syncToken: row.sync_token,
+      monthlyGoalKm: Number(row.monthly_goal_km) || 80,
+    },
+    inviteVerified: legacySchema ? true : Boolean(row.invite_verified),
   }
+}
+
+export async function fetchProfile(userId: string): Promise<ProfileSettings | null> {
+  const result = await fetchProfileWithStatus(userId)
+  return result?.profile ?? null
 }
 
 export async function saveProfile(userId: string, profile: ProfileSettings): Promise<void> {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, Compass, PlusCircle, User } from 'lucide-react'
-import { AuthSheet } from './components/AuthSheet'
+import { AuthSheet, PENDING_INVITE_CODE_KEY, PENDING_NICKNAME_KEY } from './components/AuthSheet'
+import { InviteGateSheet } from './components/InviteGateSheet'
 import { MonthlyPosterSheet } from './components/MonthlyPosterSheet'
 import { RunDetailSheet } from './components/RunDetailSheet'
 import { SplashScreen } from './components/SplashScreen'
@@ -9,8 +10,9 @@ import { isSupabaseConfigured, supabase } from './lib/supabase'
 import {
   createRunInCloud,
   deleteRunInCloud,
-  fetchProfile,
+  fetchProfileWithStatus,
   fetchRuns,
+  redeemInviteCode,
   saveProfile,
 } from './services/runsService'
 import type { ProfileSettings, RunRecord, TabKey } from './types'
@@ -54,6 +56,10 @@ export function App() {
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured)
   const [userId, setUserId] = useState<string | null>(null)
   const [userEmail, setUserEmail] = useState<string | undefined>()
+  const [inviteVerified, setInviteVerified] = useState<boolean | null>(
+    isSupabaseConfigured ? null : true
+  )
+  const [inviteGateError, setInviteGateError] = useState<string | null>(null)
   const [previewMode, setPreviewMode] = useState(false)
   const saveTimerRef = useRef<number | null>(null)
 
@@ -79,8 +85,42 @@ export function App() {
   const loadCloudData = useCallback(
     async (uid: string) => {
       try {
-        const [cloudProfile, cloudRuns] = await Promise.all([fetchProfile(uid), fetchRuns()])
-        if (cloudProfile) setProfile(cloudProfile)
+        const result = await fetchProfileWithStatus(uid)
+        if (result?.profile) {
+          setProfile(result.profile)
+        }
+
+        let verified = result?.inviteVerified ?? false
+
+        if (!verified) {
+          const pendingCode = sessionStorage.getItem(PENDING_INVITE_CODE_KEY)?.trim()
+          const pendingNick = sessionStorage.getItem(PENDING_NICKNAME_KEY)?.trim()
+          if (pendingCode) {
+            const redeemed = await redeemInviteCode(pendingCode, pendingNick || undefined)
+            sessionStorage.removeItem(PENDING_INVITE_CODE_KEY)
+            sessionStorage.removeItem(PENDING_NICKNAME_KEY)
+            if (redeemed) {
+              verified = true
+              setInviteGateError(null)
+              const refreshed = await fetchProfileWithStatus(uid)
+              if (refreshed?.profile) setProfile(refreshed.profile)
+              showToast('邀请码验证成功，欢迎加入晚风慢跑小队')
+            } else {
+              setInviteGateError('刚才填写的邀请码无效或已被用完，请重新输入。')
+            }
+          } else {
+            setInviteGateError(null)
+          }
+        }
+
+        setInviteVerified(verified)
+
+        if (!verified) {
+          setRuns([])
+          return
+        }
+
+        const cloudRuns = await fetchRuns()
         setRuns(cloudRuns)
       } catch {
         showToast('读取云端数据失败，请检查网络或 SQL 配置')
@@ -98,8 +138,14 @@ export function App() {
       const uid = session?.user?.id ?? null
       setUserId(uid)
       setUserEmail(session?.user?.email)
-      setAuthReady(true)
-      if (uid) loadCloudData(uid)
+      if (uid) {
+        loadCloudData(uid).finally(() => {
+          if (active) setAuthReady(true)
+        })
+      } else {
+        setInviteVerified(null)
+        setAuthReady(true)
+      }
     })
 
     const {
@@ -111,6 +157,8 @@ export function App() {
       if (uid) {
         loadCloudData(uid)
       } else {
+        setInviteVerified(null)
+        setInviteGateError(null)
         setRuns([])
         setProfile(DEFAULT_PROFILE)
       }
@@ -275,6 +323,46 @@ export function App() {
             }
           }}
           onSkip={handleSkipAuth}
+          onToast={showToast}
+        />
+        {toast && (
+          <div className="toast" role="status" aria-live="polite">
+            {toast}
+          </div>
+        )}
+      </>
+    )
+  }
+
+  if (isSupabaseConfigured && userId && inviteVerified === null && !previewMode) {
+    return (
+      <div
+        style={{
+          minHeight: '100dvh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'var(--ink-tertiary)',
+          fontSize: '13px',
+        }}
+      >
+        正在验证账号状态…
+      </div>
+    )
+  }
+
+  if (isSupabaseConfigured && userId && inviteVerified === false && !previewMode) {
+    return (
+      <>
+        <InviteGateSheet
+          userEmail={userEmail}
+          defaultNickname={profile.nickname !== '跑者' ? profile.nickname : ''}
+          initialError={inviteGateError}
+          onVerified={() => {
+            setInviteGateError(null)
+            loadCloudData(userId)
+          }}
+          onSignOut={handleSignOut}
           onToast={showToast}
         />
         {toast && (

@@ -13,8 +13,14 @@ create table if not exists public.profiles (
   group_name text not null default '晚风慢跑小队',
   monthly_goal_km numeric(6, 2) not null default 80,
   sync_token text not null unique default ('dwr_' || encode(gen_random_bytes(12), 'hex')),
+  invite_verified boolean not null default false,
+  invite_code_used text,
   created_at timestamptz not null default now()
 );
+
+-- 兼容旧库平滑升级
+alter table public.profiles add column if not exists invite_verified boolean not null default false;
+alter table public.profiles add column if not exists invite_code_used text;
 
 alter table public.profiles enable row level security;
 
@@ -33,6 +39,48 @@ drop policy if exists "profiles_insert_own" on public.profiles;
 create policy "profiles_insert_own"
   on public.profiles for insert
   with check (auth.uid() = id);
+
+-- 防止前端用户直接篡改 invite_verified 字段（仅服务端 security definer 函数可修改）
+create or replace function public.protect_profile_invite_fields()
+returns trigger
+language plpgsql
+as $$
+begin
+  if current_user in ('anon', 'authenticated') then
+    if tg_op = 'INSERT' then
+      new.invite_verified := false;
+      new.invite_code_used := null;
+    elsif tg_op = 'UPDATE' then
+      new.invite_verified := old.invite_verified;
+      new.invite_code_used := old.invite_code_used;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_protect_profile_invite_fields on public.profiles;
+create trigger trg_protect_profile_invite_fields
+  before insert or update on public.profiles
+  for each row execute procedure public.protect_profile_invite_fields();
+
+-- 辅助函数：判断当前登录用户是否已通过邀请码验证
+create or replace function public.is_invite_verified()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = auth.uid()
+      and invite_verified = true
+  );
+$$;
+
+grant execute on function public.is_invite_verified() to authenticated;
 
 -- 3. 邀请码表（控制仅少量朋友可注册）
 create table if not exists public.invite_codes (
@@ -68,7 +116,64 @@ $$;
 
 grant execute on function public.check_invite_code(text) to anon, authenticated;
 
--- 核销邀请码（注册成功后由服务端触发器或登录态调用）
+-- 登录后核销邀请码（供 Google OAuth 首次登录后调用）
+create or replace function public.redeem_invite_code(input_code text, input_nickname text default null)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid;
+  v_code text;
+  v_verified boolean;
+  v_nick text;
+  v_updated integer;
+begin
+  v_uid := auth.uid();
+  if v_uid is null then
+    return false;
+  end if;
+
+  select invite_verified into v_verified
+  from public.profiles
+  where id = v_uid;
+
+  if coalesce(v_verified, false) then
+    return true;
+  end if;
+
+  v_code := upper(trim(coalesce(input_code, '')));
+  if v_code = '' then
+    return false;
+  end if;
+
+  update public.invite_codes
+  set used_count = used_count + 1
+  where upper(code) = v_code
+    and used_count < max_uses;
+
+  get diagnostics v_updated = row_count;
+  if v_updated = 0 then
+    return false;
+  end if;
+
+  v_nick := nullif(trim(coalesce(input_nickname, '')), '');
+
+  insert into public.profiles (id, nickname, invite_verified, invite_code_used)
+  values (v_uid, coalesce(v_nick, '跑者'), true, v_code)
+  on conflict (id) do update
+    set invite_verified = true,
+        invite_code_used = v_code,
+        nickname = coalesce(v_nick, public.profiles.nickname);
+
+  return true;
+end;
+$$;
+
+grant execute on function public.redeem_invite_code(text, text) to authenticated;
+
+-- 新用户建档（邮箱注册若携带有效邀请码则直接放行；Google OAuth 登录默认未验证，需登录后补填邀请码）
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -78,18 +183,32 @@ as $$
 declare
   v_code text;
   v_nick text;
+  v_verified boolean := false;
+  v_used_code text := null;
+  v_updated integer := 0;
 begin
   v_code := upper(trim(coalesce(new.raw_user_meta_data ->> 'invite_code', '')));
-  v_nick := coalesce(nullif(trim(new.raw_user_meta_data ->> 'nickname'), ''), '跑者');
+  v_nick := coalesce(
+    nullif(trim(new.raw_user_meta_data ->> 'nickname'), ''),
+    nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''),
+    nullif(trim(new.raw_user_meta_data ->> 'name'), ''),
+    '跑者'
+  );
 
   if v_code <> '' then
     update public.invite_codes
     set used_count = used_count + 1
     where upper(code) = v_code and used_count < max_uses;
+
+    get diagnostics v_updated = row_count;
+    if v_updated > 0 then
+      v_verified := true;
+      v_used_code := v_code;
+    end if;
   end if;
 
-  insert into public.profiles (id, nickname)
-  values (new.id, v_nick)
+  insert into public.profiles (id, nickname, invite_verified, invite_code_used)
+  values (new.id, v_nick, v_verified, v_used_code)
   on conflict (id) do nothing;
 
   return new;
@@ -136,23 +255,23 @@ alter table public.runs enable row level security;
 drop policy if exists "runs_select_own" on public.runs;
 create policy "runs_select_own"
   on public.runs for select
-  using (auth.uid() = user_id);
+  using (auth.uid() = user_id and public.is_invite_verified());
 
 drop policy if exists "runs_insert_own" on public.runs;
 create policy "runs_insert_own"
   on public.runs for insert
-  with check (auth.uid() = user_id);
+  with check (auth.uid() = user_id and public.is_invite_verified());
 
 drop policy if exists "runs_update_own" on public.runs;
 create policy "runs_update_own"
   on public.runs for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  using (auth.uid() = user_id and public.is_invite_verified())
+  with check (auth.uid() = user_id and public.is_invite_verified());
 
 drop policy if exists "runs_delete_own" on public.runs;
 create policy "runs_delete_own"
   on public.runs for delete
-  using (auth.uid() = user_id);
+  using (auth.uid() = user_id and public.is_invite_verified());
 
 -- 5. 私有图片存储桶 run-photos（每张压缩后约 100-200KB，1GB 免费额度可存 5,000+ 张）
 insert into storage.buckets (id, name, public)
@@ -165,6 +284,7 @@ create policy "run_photos_select_own"
   using (
     bucket_id = 'run-photos'
     and (storage.foldername(name))[1] = auth.uid()::text
+    and public.is_invite_verified()
   );
 
 drop policy if exists "run_photos_insert_own" on storage.objects;
@@ -173,6 +293,7 @@ create policy "run_photos_insert_own"
   with check (
     bucket_id = 'run-photos'
     and (storage.foldername(name))[1] = auth.uid()::text
+    and public.is_invite_verified()
   );
 
 drop policy if exists "run_photos_delete_own" on storage.objects;
@@ -181,4 +302,5 @@ create policy "run_photos_delete_own"
   using (
     bucket_id = 'run-photos'
     and (storage.foldername(name))[1] = auth.uid()::text
+    and public.is_invite_verified()
   );
