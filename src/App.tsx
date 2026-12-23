@@ -1,7 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, Compass, PlusCircle, User } from 'lucide-react'
+import { AuthSheet } from './components/AuthSheet'
 import { RunDetailSheet } from './components/RunDetailSheet'
 import { DEFAULT_PROFILE, SEED_RUNS } from './data/seedRuns'
+import { isSupabaseConfigured, supabase } from './lib/supabase'
+import {
+  createRunInCloud,
+  deleteRunInCloud,
+  fetchProfile,
+  fetchRuns,
+  saveProfile,
+} from './services/runsService'
 import type { ProfileSettings, RunRecord, TabKey } from './types'
 import { summarizeMonth } from './utils/format'
 import { ArchiveView } from './views/ArchiveView'
@@ -12,7 +21,7 @@ import { ProfileView } from './views/ProfileView'
 const RUNS_KEY = 'days-we-ran:runs:v1'
 const PROFILE_KEY = 'days-we-ran:profile:v1'
 
-function loadRuns(): RunRecord[] {
+function loadLocalRuns(): RunRecord[] {
   try {
     const raw = localStorage.getItem(RUNS_KEY)
     if (!raw) return SEED_RUNS
@@ -23,7 +32,7 @@ function loadRuns(): RunRecord[] {
   }
 }
 
-function loadProfile(): ProfileSettings {
+function loadLocalProfile(): ProfileSettings {
   try {
     const raw = localStorage.getItem(PROFILE_KEY)
     if (!raw) return DEFAULT_PROFILE
@@ -35,39 +44,97 @@ function loadProfile(): ProfileSettings {
 
 export function App() {
   const [tab, setTab] = useState<TabKey>('overview')
-  const [runs, setRuns] = useState<RunRecord[]>(loadRuns)
-  const [profile, setProfile] = useState<ProfileSettings>(loadProfile)
+  const [runs, setRuns] = useState<RunRecord[]>(() => (isSupabaseConfigured ? [] : loadLocalRuns()))
+  const [profile, setProfile] = useState<ProfileSettings>(() =>
+    isSupabaseConfigured ? DEFAULT_PROFILE : loadLocalProfile()
+  )
 
-  // Default to Dec 2026 so the curated sample data displays richly on first load
-  const [cursor, setCursor] = useState<{ year: number; month: number }>({
-    year: 2026,
-    month: 11,
+  const [authReady, setAuthReady] = useState(!isSupabaseConfigured)
+  const [userId, setUserId] = useState<string | null>(null)
+  const [userEmail, setUserEmail] = useState<string | undefined>()
+  const saveTimerRef = useRef<number | null>(null)
+
+  const [cursor, setCursor] = useState<{ year: number; month: number }>(() => {
+    if (isSupabaseConfigured) {
+      const now = new Date()
+      return { year: now.getFullYear(), month: now.getMonth() }
+    }
+    return { year: 2026, month: 11 }
   })
   const [selectedRun, setSelectedRun] = useState<RunRecord | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
+  const showToast = useCallback((msg: string) => {
+    setToast(msg)
+    window.setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev))
+    }, 2600)
+  }, [])
+
+  const loadCloudData = useCallback(
+    async (uid: string) => {
+      try {
+        const [cloudProfile, cloudRuns] = await Promise.all([fetchProfile(uid), fetchRuns()])
+        if (cloudProfile) setProfile(cloudProfile)
+        setRuns(cloudRuns)
+      } catch {
+        showToast('读取云端数据失败，请检查网络或 SQL 配置')
+      }
+    },
+    [showToast]
+  )
+
   useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return
+
+    let active = true
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!active) return
+      const uid = session?.user?.id ?? null
+      setUserId(uid)
+      setUserEmail(session?.user?.email)
+      setAuthReady(true)
+      if (uid) loadCloudData(uid)
+    })
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      const uid = session?.user?.id ?? null
+      setUserId(uid)
+      setUserEmail(session?.user?.email)
+      if (uid) {
+        loadCloudData(uid)
+      } else {
+        setRuns([])
+        setProfile(DEFAULT_PROFILE)
+      }
+    })
+
+    return () => {
+      active = false
+      subscription.unsubscribe()
+    }
+  }, [loadCloudData])
+
+  // Persist local preview mode in localStorage
+  useEffect(() => {
+    if (isSupabaseConfigured) return
     try {
       localStorage.setItem(RUNS_KEY, JSON.stringify(runs))
     } catch {
-      // Ignore quota exceeded on very large photo previews
+      // Ignore quota exceeded
     }
   }, [runs])
 
   useEffect(() => {
+    if (isSupabaseConfigured) return
     try {
       localStorage.setItem(PROFILE_KEY, JSON.stringify(profile))
     } catch {
       // Ignore
     }
   }, [profile])
-
-  const showToast = (msg: string) => {
-    setToast(msg)
-    window.setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev))
-    }, 2400)
-  }
 
   const changeMonth = (delta: number) => {
     setCursor((prev) => {
@@ -99,7 +166,21 @@ export function App() {
     [runs, cursor.year, cursor.month]
   )
 
-  const handleAddRun = (run: RunRecord) => {
+  const handleAddRun = async (run: RunRecord) => {
+    if (isSupabaseConfigured && userId) {
+      try {
+        const saved = await createRunInCloud(userId, run)
+        setRuns((prev) => [saved, ...prev])
+        const [y, m] = saved.runDate.split('-').map(Number)
+        if (y && m) setCursor({ year: y, month: m - 1 })
+        setTab('overview')
+        showToast(`已同步到云端：${saved.distanceKm.toFixed(1)} km`)
+      } catch {
+        showToast('保存到云端失败，请稍后重试')
+      }
+      return
+    }
+
     setRuns((prev) => [run, ...prev])
     const [y, m] = run.runDate.split('-').map(Number)
     if (y && m) setCursor({ year: y, month: m - 1 })
@@ -107,9 +188,38 @@ export function App() {
     showToast(`已记录 ${run.distanceKm.toFixed(1)} km`)
   }
 
-  const handleDeleteRun = (id: string) => {
+  const handleDeleteRun = async (id: string) => {
+    if (isSupabaseConfigured && userId) {
+      try {
+        await deleteRunInCloud(id)
+        setRuns((prev) => prev.filter((r) => r.id !== id))
+        showToast('已从云端删除')
+      } catch {
+        showToast('删除失败，请稍后重试')
+      }
+      return
+    }
+
     setRuns((prev) => prev.filter((r) => r.id !== id))
     showToast('已删除该条记录')
+  }
+
+  const handleUpdateProfile = (next: ProfileSettings) => {
+    setProfile(next)
+    if (isSupabaseConfigured && userId) {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = window.setTimeout(() => {
+        saveProfile(userId, next).catch(() => {
+          showToast('保存设置失败，请稍后重试')
+        })
+      }, 500)
+    }
+  }
+
+  const handleSignOut = async () => {
+    if (!supabase) return
+    await supabase.auth.signOut()
+    showToast('已退出登录')
   }
 
   const handleResetDemo = () => {
@@ -119,6 +229,45 @@ export function App() {
       setCursor({ year: 2026, month: 11 })
       showToast('已恢复示例数据')
     }
+  }
+
+  if (!authReady) {
+    return (
+      <div
+        style={{
+          minHeight: '100dvh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'var(--ink-tertiary)',
+          fontSize: '13px',
+        }}
+      >
+        正在连接云端…
+      </div>
+    )
+  }
+
+  if (isSupabaseConfigured && !userId) {
+    return (
+      <>
+        <AuthSheet
+          onSuccess={() => {
+            if (supabase) {
+              supabase.auth.getSession().then(({ data: { session } }) => {
+                if (session?.user?.id) loadCloudData(session.user.id)
+              })
+            }
+          }}
+          onToast={showToast}
+        />
+        {toast && (
+          <div className="toast" role="status" aria-live="polite">
+            {toast}
+          </div>
+        )}
+      </>
+    )
   }
 
   return (
@@ -164,9 +313,12 @@ export function App() {
           <ProfileView
             profile={profile}
             runs={runs}
-            onUpdateProfile={setProfile}
+            isCloudUser={Boolean(isSupabaseConfigured && userId)}
+            userEmail={userEmail}
+            onUpdateProfile={handleUpdateProfile}
             onSimulateSync={handleAddRun}
             onResetDemo={handleResetDemo}
+            onSignOut={handleSignOut}
             onToast={showToast}
           />
         )}

@@ -385,7 +385,7 @@ export function LogView({ onAddRun, onToast }: LogViewProps) {
 
         <button type="submit" className="btn-primary">
           <Check size={16} />
-          保存到本地预览
+          保存记录
         </button>
       </form>
     </div>

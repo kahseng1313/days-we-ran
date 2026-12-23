@@ -1,26 +1,35 @@
 import { useState } from 'react'
-import { Copy, Download, RefreshCw, RotateCcw, Send } from 'lucide-react'
+import { Copy, Download, LogOut, RefreshCw, RotateCcw, Send } from 'lucide-react'
+import { isSupabaseConfigured, syncEndpointUrl } from '../lib/supabase'
 import type { ProfileSettings, RunRecord } from '../types'
 import { toDateKey } from '../utils/format'
 
 interface ProfileViewProps {
   profile: ProfileSettings
   runs: RunRecord[]
+  isCloudUser: boolean
+  userEmail?: string
   onUpdateProfile: (next: ProfileSettings) => void
   onSimulateSync: (run: RunRecord) => void
   onResetDemo: () => void
+  onSignOut?: () => void
   onToast: (msg: string) => void
 }
 
 export function ProfileView({
   profile,
   runs,
+  isCloudUser,
+  userEmail,
   onUpdateProfile,
   onSimulateSync,
   onResetDemo,
+  onSignOut,
   onToast,
 }: ProfileViewProps) {
   const [guideTab, setGuideTab] = useState<'ios' | 'android'>('ios')
+
+  const displayEndpoint = syncEndpointUrl || 'https://<你的项目>.supabase.co/functions/v1/sync-run'
 
   const samplePayload = JSON.stringify(
     {
@@ -87,7 +96,9 @@ export function ProfileView({
           我的与圈子
         </h1>
         <div className="field-hint">
-          当前为阶段 1 本地预览版；阶段 2 将接入 Supabase 免费版实现多人邀请制云端同步。
+          {isCloudUser
+            ? `已连接 Supabase 云端${userEmail ? ` · ${userEmail}` : ''}`
+            : '当前为本地预览模式；填入 GitHub Secrets（Supabase URL / Anon Key）后自动切换为多人云端版。'}
         </div>
       </div>
 
@@ -95,7 +106,9 @@ export function ProfileView({
       <section className="section-block" style={{ paddingTop: 0 }}>
         <div className="section-head">
           <h2 className="section-title">个人与月目标</h2>
-          <span className="source-tag">本地预览</span>
+          <span className={`source-tag ${isCloudUser ? 'treadmill-photo' : ''}`}>
+            {isCloudUser ? '云端同步' : '本地预览'}
+          </span>
         </div>
 
         <div className="paper-panel form-stack">
@@ -185,6 +198,27 @@ export function ProfileView({
 
         <div className="paper-panel form-stack">
           <div className="field">
+            <label className="field-label">同步接口地址（POST）</label>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <input
+                className="input tabular"
+                readOnly
+                value={displayEndpoint}
+                style={{ fontSize: '11.5px' }}
+              />
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ flexShrink: 0 }}
+                onClick={() => copyText(displayEndpoint, '接口地址')}
+                aria-label="复制接口地址"
+              >
+                <Copy size={14} />
+              </button>
+            </div>
+          </div>
+
+          <div className="field">
             <label className="field-label">个人同步密钥（x-sync-token）</label>
             <div style={{ display: 'flex', gap: '8px' }}>
               <input
@@ -218,7 +252,7 @@ export function ProfileView({
             <div style={{ fontSize: '12.5px', color: 'var(--ink-secondary)', lineHeight: 1.7 }}>
               <strong style={{ color: 'var(--ink-primary)' }}>iOS 快捷指令（Apple 健康）</strong>
               <ol style={{ margin: '6px 0 0', paddingLeft: '18px' }}>
-                <li>打开「快捷指令」App，新建一条指令读取最近一次「跑步」体能训练。</li>
+                <li>打开「快捷指令」App，新建指令读取最近一次「跑步」体能训练。</li>
                 <li>提取距离（km）、持续时间（秒）、步数与日期。</li>
                 <li>添加「获取 URL 内容」，方法选 POST，Header 填入上面的 <code>x-sync-token</code>。</li>
               </ol>
@@ -250,15 +284,25 @@ export function ProfileView({
           <span className="section-meta tabular">共 {runs.length} 条记录</span>
         </div>
 
-        <div className="field-grid-2">
-          <button type="button" className="btn-secondary" onClick={handleExportJson}>
-            <Download size={14} />
-            导出 JSON
-          </button>
-          <button type="button" className="btn-secondary" onClick={onResetDemo}>
-            <RotateCcw size={14} />
-            恢复示例数据
-          </button>
+        <div className={isSupabaseConfigured && isCloudUser ? 'form-stack' : 'field-grid-2'}>
+          <div className="field-grid-2">
+            <button type="button" className="btn-secondary" onClick={handleExportJson}>
+              <Download size={14} />
+              导出 JSON
+            </button>
+            {!isCloudUser && (
+              <button type="button" className="btn-secondary" onClick={onResetDemo}>
+                <RotateCcw size={14} />
+                恢复示例数据
+              </button>
+            )}
+            {isCloudUser && onSignOut && (
+              <button type="button" className="btn-ghost-danger" style={{ justifyContent: 'center' }} onClick={onSignOut}>
+                <LogOut size={14} />
+                退出登录
+              </button>
+            )}
+          </div>
         </div>
       </section>
     </div>
