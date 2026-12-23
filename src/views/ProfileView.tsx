@@ -13,6 +13,7 @@ interface ProfileViewProps {
   onSimulateSync: (run: RunRecord) => void
   onResetDemo: () => void
   onReplaySplash: () => void
+  onOpenAuth?: () => void
   onSignOut?: () => void
   onToast: (msg: string) => void
 }
@@ -26,6 +27,7 @@ export function ProfileView({
   onSimulateSync,
   onResetDemo,
   onReplaySplash,
+  onOpenAuth,
   onSignOut,
   onToast,
 }: ProfileViewProps) {
@@ -314,6 +316,17 @@ export function ProfileView({
             <Play size={14} />
             重播启动品牌动画
           </button>
+
+          {!isCloudUser && isSupabaseConfigured && onOpenAuth && (
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ marginTop: '10px' }}
+              onClick={onOpenAuth}
+            >
+              前往登录 / 邀请码注册
+            </button>
+          )}
         </div>
       </section>
     </div>

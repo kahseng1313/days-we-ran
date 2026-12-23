@@ -4,10 +4,11 @@ import { verifyInviteCode } from '../services/runsService'
 
 interface AuthSheetProps {
   onSuccess: () => void
+  onSkip?: () => void
   onToast: (msg: string) => void
 }
 
-export function AuthSheet({ onSuccess, onToast }: AuthSheetProps) {
+export function AuthSheet({ onSuccess, onSkip, onToast }: AuthSheetProps) {
   const [mode, setMode] = useState<'login' | 'signup'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -195,6 +196,19 @@ export function AuthSheet({ onSuccess, onToast }: AuthSheetProps) {
         >
           仅限受邀跑友使用 · 数据存储于 Supabase 私有隔离空间
         </p>
+
+        {onSkip && (
+          <div style={{ textAlign: 'center', marginTop: '14px' }}>
+            <button
+              type="button"
+              className="link-btn"
+              style={{ fontSize: '12.5px', color: 'var(--ink-secondary)' }}
+              onClick={onSkip}
+            >
+              先跳过注册，进入预览模式体验 →
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

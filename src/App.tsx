@@ -54,6 +54,7 @@ export function App() {
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured)
   const [userId, setUserId] = useState<string | null>(null)
   const [userEmail, setUserEmail] = useState<string | undefined>()
+  const [previewMode, setPreviewMode] = useState(false)
   const saveTimerRef = useRef<number | null>(null)
 
   const [cursor, setCursor] = useState<{ year: number; month: number }>(() => {
@@ -252,17 +253,28 @@ export function App() {
     )
   }
 
-  if (isSupabaseConfigured && !userId) {
+  const handleSkipAuth = () => {
+    setPreviewMode(true)
+    setRuns(loadLocalRuns())
+    setProfile(loadLocalProfile())
+    setCursor({ year: 2026, month: 11 })
+    setShowSplash(true)
+    showToast('已进入预览模式，可自由体验全部功能')
+  }
+
+  if (isSupabaseConfigured && !userId && !previewMode) {
     return (
       <>
         <AuthSheet
           onSuccess={() => {
+            setPreviewMode(false)
             if (supabase) {
               supabase.auth.getSession().then(({ data: { session } }) => {
                 if (session?.user?.id) loadCloudData(session.user.id)
               })
             }
           }}
+          onSkip={handleSkipAuth}
           onToast={showToast}
         />
         {toast && (
@@ -325,6 +337,7 @@ export function App() {
             onSimulateSync={handleAddRun}
             onResetDemo={handleResetDemo}
             onReplaySplash={() => setShowSplash(true)}
+            onOpenAuth={() => setPreviewMode(false)}
             onSignOut={handleSignOut}
             onToast={showToast}
           />
