@@ -370,6 +370,8 @@ export function App() {
 
       <RunDetailSheet
         run={selectedRun}
+        nickname={profile.nickname}
+        groupName={profile.groupName}
         onClose={() => setSelectedRun(null)}
         onDelete={handleDeleteRun}
         onToast={showToast}

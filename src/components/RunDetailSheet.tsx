@@ -1,19 +1,21 @@
-import { useRef, useState } from 'react'
-import { toPng } from 'html-to-image'
-import { Download, Trash2, X } from 'lucide-react'
+import { useState } from 'react'
+import { ImageDown, Trash2, X } from 'lucide-react'
 import type { RunRecord } from '../types'
 import { formatDuration, formatPace, getDayParts, getSourceLabel } from '../utils/format'
 import { OutdoorMap } from './OutdoorMap'
+import { RunShareCardModal } from './RunShareCard'
 
 interface RunDetailSheetProps {
   run: RunRecord | null
+  nickname: string
+  groupName: string
   onClose: () => void
   onDelete: (id: string) => void
   onToast?: (msg: string) => void
 }
 
 function TreadmillCardGraphic({ run }: { run: RunRecord }) {
-  const bars = 24
+  const count = Math.max(8, Math.min(18, Math.round(run.distanceKm * 2)))
   const seed = run.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
   return (
     <div
@@ -21,42 +23,56 @@ function TreadmillCardGraphic({ run }: { run: RunRecord }) {
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: '10px',
+        gap: '12px',
         padding: '16px',
       }}
     >
-      <div className="section-head" style={{ marginBottom: 0 }}>
-        <span className="section-meta">跑步机节奏印记 · 无 GPS</span>
-        <span className="section-meta tabular">{formatPace(run.paceSecPerKm)} /km</span>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '8px',
+        }}
+      >
+        <span className="section-meta" style={{ whiteSpace: 'nowrap' }}>
+          节奏印记 · 无 GPS
+        </span>
+        <span className="section-meta tabular" style={{ whiteSpace: 'nowrap' }}>
+          {formatPace(run.paceSecPerKm)} /km
+        </span>
       </div>
-      <svg viewBox="0 0 300 44" width="100%" style={{ display: 'block' }} aria-hidden="true">
-        {Array.from({ length: bars }).map((_, i) => {
-          const wave = Math.sin((i + seed) * 0.65) * 0.5 + 0.5
-          const drift = Math.cos((i * 1.1 + seed) * 0.4) * 0.25
-          const h = Math.max(8, Math.min(34, Math.round(12 + (wave + drift) * 18)))
-          const x = i * (300 / bars) + 2
-          const y = 22 - h / 2
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '5px', height: '40px' }} aria-hidden="true">
+        {Array.from({ length: count }).map((_, i) => {
+          const wave = Math.sin((i + seed) * 0.72) * 0.5 + 0.5
+          const pct = Math.round(32 + wave * 68)
           return (
-            <rect
+            <div
               key={i}
-              x={x}
-              y={y}
-              width="6"
-              height={h}
-              rx="3"
-              fill="#3D5242"
-              fillOpacity={0.35 + wave * 0.45}
+              style={{
+                flex: 1,
+                height: `${pct}%`,
+                borderRadius: '2px',
+                background: '#3D5242',
+                opacity: 0.28 + wave * 0.62,
+              }}
             />
           )
         })}
-      </svg>
+      </div>
     </div>
   )
 }
 
-export function RunDetailSheet({ run, onClose, onDelete, onToast }: RunDetailSheetProps) {
-  const cardRef = useRef<HTMLDivElement | null>(null)
-  const [exporting, setExporting] = useState(false)
+export function RunDetailSheet({
+  run,
+  nickname,
+  groupName,
+  onClose,
+  onDelete,
+  onToast,
+}: RunDetailSheetProps) {
+  const [shareOpen, setShareOpen] = useState(false)
 
   if (!run) return null
   const { full } = getDayParts(run.runDate)
@@ -68,71 +84,57 @@ export function RunDetailSheet({ run, onClose, onDelete, onToast }: RunDetailShe
     }
   }
 
-  const handleSaveCard = async () => {
-    if (!cardRef.current) return
-    setExporting(true)
-    try {
-      const dataUrl = await toPng(cardRef.current, {
-        pixelRatio: 3,
-        cacheBust: true,
-        backgroundColor: '#F6F3ED',
-      })
-      const a = document.createElement('a')
-      a.href = dataUrl
-      a.download = `days-we-ran-${run.runDate}.png`
-      a.click()
-      onToast?.('已保存单次分享卡片')
-    } catch {
-      onToast?.('导出图片失败（户外地图瓦片可能受跨域限制，可先用月报海报）')
-    } finally {
-      setExporting(false)
-    }
-  }
-
   return (
-    <div className="sheet-backdrop" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="sheet-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-handle" />
+    <>
+      <div className="sheet-backdrop" onClick={onClose} role="dialog" aria-modal="true">
+        <div className="sheet-panel" onClick={(e) => e.stopPropagation()}>
+          <div className="sheet-handle" />
 
-        <div className="section-head" style={{ marginBottom: '12px' }}>
-          <span className="section-meta">单次跑步详情</span>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭详情">
-            <X size={16} />
-          </button>
-        </div>
-
-        {/* Shareable Card Area */}
-        <div
-          ref={cardRef}
-          style={{
-            background: '#F6F3ED',
-            borderRadius: '14px',
-            padding: '6px 2px 12px',
-          }}
-        >
-          <div style={{ marginBottom: '12px' }}>
-            <div style={{ fontSize: '12px', color: 'var(--ink-tertiary)' }}>{full}</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
-              <span className="month-title" style={{ fontSize: '18px' }}>
-                {run.runType === 'treadmill' ? '跑步机训练' : '户外跑步'}
-              </span>
-              <span
-                className={`source-tag ${
-                  run.source === 'photo_manual'
-                    ? 'treadmill-photo'
-                    : run.source === 'gpx'
-                      ? 'outdoor-gpx'
-                      : ''
-                }`}
-              >
-                {getSourceLabel(run.source)}
-              </span>
-            </div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: '14px',
+            }}
+          >
+            <span className="section-meta tabular" style={{ whiteSpace: 'nowrap' }}>
+              {full}
+            </span>
+            <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭详情">
+              <X size={16} />
+            </button>
           </div>
 
-          <div style={{ marginBottom: '16px' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              marginBottom: '8px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span className="month-title" style={{ fontSize: '18px', whiteSpace: 'nowrap' }}>
+              {run.runType === 'treadmill' ? '跑步机训练' : '户外跑步'}
+            </span>
+            <span
+              className={`source-tag ${
+                run.source === 'photo_manual'
+                  ? 'treadmill-photo'
+                  : run.source === 'gpx'
+                    ? 'outdoor-gpx'
+                    : ''
+              }`}
+              style={{ whiteSpace: 'nowrap' }}
+            >
+              {getSourceLabel(run.source)}
+            </span>
+          </div>
+
+          <div style={{ marginBottom: '18px' }}>
             <div className="hero-figure tabular">
-              <span className="hero-value" style={{ fontSize: '48px' }}>
+              <span className="hero-value" style={{ fontSize: '52px', lineHeight: 1 }}>
                 {run.distanceKm.toFixed(2)}
               </span>
               <span className="hero-unit">km</span>
@@ -140,45 +142,56 @@ export function RunDetailSheet({ run, onClose, onDelete, onToast }: RunDetailShe
           </div>
 
           <div
-            className="metrics-strip"
-            style={{ borderTop: '1px solid var(--rule)', marginBottom: '16px' }}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              borderTop: '1px solid var(--rule)',
+              borderBottom: '1px solid var(--rule)',
+              marginBottom: '18px',
+            }}
+            className="tabular"
           >
-            <div className="metric-item tabular">
-              <span className="metric-label">时长</span>
-              <span className="metric-value" style={{ fontSize: '17px' }}>
+            <div style={{ padding: '12px 10px 12px 0', borderRight: '1px solid var(--rule)', borderBottom: '1px solid var(--rule)' }}>
+              <div className="metric-label" style={{ whiteSpace: 'nowrap' }}>时长</div>
+              <div className="metric-value" style={{ fontSize: '19px', whiteSpace: 'nowrap' }}>
                 {formatDuration(run.durationSec)}
-              </span>
+              </div>
             </div>
-            <div className="metric-item tabular">
-              <span className="metric-label">配速</span>
-              <span className="metric-value" style={{ fontSize: '17px' }}>
-                {formatPace(run.paceSecPerKm)}
-              </span>
+            <div style={{ padding: '12px 0 12px 14px', borderBottom: '1px solid var(--rule)' }}>
+              <div className="metric-label" style={{ whiteSpace: 'nowrap' }}>平均配速</div>
+              <div className="metric-value" style={{ fontSize: '19px', whiteSpace: 'nowrap' }}>
+                {formatPace(run.paceSecPerKm)} <span style={{ fontSize: '11px', color: 'var(--ink-tertiary)' }}>/km</span>
+              </div>
             </div>
-            <div className="metric-item tabular">
-              <span className="metric-label">步数</span>
-              <span className="metric-value" style={{ fontSize: '17px' }}>
+            <div style={{ padding: '12px 10px 12px 0', borderRight: '1px solid var(--rule)' }}>
+              <div className="metric-label" style={{ whiteSpace: 'nowrap' }}>步数</div>
+              <div className="metric-value" style={{ fontSize: '19px', whiteSpace: 'nowrap' }}>
                 {run.steps ? run.steps.toLocaleString('zh-CN') : '—'}
-              </span>
+              </div>
             </div>
-            <div className="metric-item tabular">
-              <span className="metric-label">消耗</span>
-              <span className="metric-value" style={{ fontSize: '17px' }}>
-                {run.calories ? `${run.calories}` : '—'}
-              </span>
-              {run.calories ? <span className="metric-sub">kcal</span> : null}
+            <div style={{ padding: '12px 0 12px 14px' }}>
+              <div className="metric-label" style={{ whiteSpace: 'nowrap' }}>消耗</div>
+              <div className="metric-value" style={{ fontSize: '19px', whiteSpace: 'nowrap' }}>
+                {run.calories ? (
+                  <>
+                    {run.calories} <span style={{ fontSize: '11px', color: 'var(--ink-tertiary)' }}>kcal</span>
+                  </>
+                ) : (
+                  '—'
+                )}
+              </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '12px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '16px' }}>
             {run.gpxTrack && run.gpxTrack.length >= 2 && <OutdoorMap track={run.gpxTrack} />}
 
             {run.photoDataUrl && (
               <div className="photo-preview-wrap">
                 <img src={run.photoDataUrl} alt="跑步机仪表盘照片凭证" />
                 <div className="photo-preview-bar">
-                  <span>仪表盘留档</span>
-                  {run.photoSizeLabel && <span className="tabular">{run.photoSizeLabel}</span>}
+                  <span style={{ whiteSpace: 'nowrap' }}>仪表盘留档</span>
+                  {run.photoSizeLabel && <span className="tabular" style={{ whiteSpace: 'nowrap' }}>{run.photoSizeLabel}</span>}
                 </div>
               </div>
             )}
@@ -190,6 +203,7 @@ export function RunDetailSheet({ run, onClose, onDelete, onToast }: RunDetailShe
             <div
               className="paper-panel-inset"
               style={{
+                marginBottom: '18px',
                 fontFamily: 'var(--font-serif-cn)',
                 fontSize: '13.5px',
                 color: 'var(--ink-secondary)',
@@ -200,34 +214,34 @@ export function RunDetailSheet({ run, onClose, onDelete, onToast }: RunDetailShe
             </div>
           )}
 
-          <div
-            style={{
-              marginTop: '12px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              fontSize: '10px',
-              color: 'var(--ink-tertiary)',
-              letterSpacing: '0.06em',
-            }}
-          >
-            <span>我们跑过的日子</span>
-            <span style={{ fontFamily: 'var(--font-display)', fontStyle: 'italic' }}>days we ran</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+            <button type="button" className="btn-ghost-danger" onClick={handleDelete}>
+              <Trash2 size={14} />
+              删除记录
+            </button>
+
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ width: 'auto', padding: '10px 18px', fontSize: '13px' }}
+              onClick={() => setShareOpen(true)}
+            >
+              <ImageDown size={15} />
+              生成分享卡
+            </button>
           </div>
         </div>
-
-        {/* Footer Actions */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '10px', gap: '10px' }}>
-          <button type="button" className="btn-ghost-danger" onClick={handleDelete}>
-            <Trash2 size={14} />
-            删除记录
-          </button>
-
-          <button type="button" className="btn-secondary" disabled={exporting} onClick={handleSaveCard}>
-            <Download size={14} />
-            {exporting ? '生成中…' : '保存卡片 PNG'}
-          </button>
-        </div>
       </div>
-    </div>
+
+      {shareOpen && (
+        <RunShareCardModal
+          run={run}
+          nickname={nickname}
+          groupName={groupName}
+          onClose={() => setShareOpen(false)}
+          onToast={onToast}
+        />
+      )}
+    </>
   )
 }
