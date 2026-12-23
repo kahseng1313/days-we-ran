@@ -144,3 +144,46 @@ export function summarizeMonth(runs: RunRecord[], year: number, month: number): 
 export function estimateStepsFromDistance(distanceKm: number): number {
   return Math.round(distanceKm * 1280)
 }
+
+export interface RunningMilestones {
+  longestRunKm: number
+  activeDays: number
+  totalDistanceAllKm: number
+  bestStreakDays: number
+}
+
+export function computeMilestones(runs: RunRecord[]): RunningMilestones {
+  const activeSet = new Set<string>()
+  let longestRunKm = 0
+  let totalDistanceAllKm = 0
+
+  for (const r of runs) {
+    activeSet.add(r.runDate)
+    if (r.distanceKm > longestRunKm) longestRunKm = r.distanceKm
+    totalDistanceAllKm += r.distanceKm
+  }
+
+  const sortedDates = [...activeSet].sort()
+  let bestStreakDays = 0
+  let currentStreak = 0
+  let prevMs: number | null = null
+
+  for (const key of sortedDates) {
+    const [y, m, d] = key.split('-').map(Number)
+    const ms = new Date(y, m - 1, d).getTime()
+    if (prevMs !== null && Math.round((ms - prevMs) / 86400000) === 1) {
+      currentStreak += 1
+    } else {
+      currentStreak = 1
+    }
+    if (currentStreak > bestStreakDays) bestStreakDays = currentStreak
+    prevMs = ms
+  }
+
+  return {
+    longestRunKm: Number(longestRunKm.toFixed(2)),
+    activeDays: activeSet.size,
+    totalDistanceAllKm: Number(totalDistanceAllKm.toFixed(1)),
+    bestStreakDays,
+  }
+}

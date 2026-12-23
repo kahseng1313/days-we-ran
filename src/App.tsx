@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, Compass, PlusCircle, User } from 'lucide-react'
 import { AuthSheet } from './components/AuthSheet'
+import { MonthlyPosterSheet } from './components/MonthlyPosterSheet'
 import { RunDetailSheet } from './components/RunDetailSheet'
 import { DEFAULT_PROFILE, SEED_RUNS } from './data/seedRuns'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
@@ -62,6 +63,7 @@ export function App() {
     return { year: 2026, month: 11 }
   })
   const [selectedRun, setSelectedRun] = useState<RunRecord | null>(null)
+  const [posterOpen, setPosterOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
 
   const showToast = useCallback((msg: string) => {
@@ -291,6 +293,7 @@ export function App() {
             goalKm={profile.monthlyGoalKm}
             monthRuns={monthRuns}
             onSelectRun={setSelectedRun}
+            onOpenPoster={() => setPosterOpen(true)}
             onGoToArchive={() => setTab('archive')}
             onGoToLog={() => setTab('log')}
           />
@@ -301,6 +304,7 @@ export function App() {
             year={cursor.year}
             month={cursor.month}
             onChangeMonth={changeMonth}
+            onJumpMonth={(y, m) => setCursor({ year: y, month: m })}
             allRuns={runs}
             monthRuns={monthRuns}
             onSelectRun={setSelectedRun}
@@ -368,6 +372,18 @@ export function App() {
         run={selectedRun}
         onClose={() => setSelectedRun(null)}
         onDelete={handleDeleteRun}
+        onToast={showToast}
+      />
+
+      <MonthlyPosterSheet
+        open={posterOpen}
+        onClose={() => setPosterOpen(false)}
+        summary={currentSummary}
+        previous={previousSummary}
+        monthRuns={monthRuns}
+        nickname={profile.nickname}
+        groupName={profile.groupName}
+        onToast={showToast}
       />
 
       {toast && (

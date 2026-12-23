@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight, ImageDown } from 'lucide-react'
 import { CumulativeChart } from '../components/CumulativeChart'
 import { RunListItem } from '../components/RunListItem'
 import type { MonthlySummary, RunRecord } from '../types'
@@ -19,6 +19,7 @@ interface OverviewViewProps {
   goalKm: number
   monthRuns: RunRecord[]
   onSelectRun: (run: RunRecord) => void
+  onOpenPoster: () => void
   onGoToArchive: () => void
   onGoToLog: () => void
 }
@@ -32,6 +33,7 @@ export function OverviewView({
   goalKm,
   monthRuns,
   onSelectRun,
+  onOpenPoster,
   onGoToArchive,
   onGoToLog,
 }: OverviewViewProps) {
@@ -72,7 +74,18 @@ export function OverviewView({
 
       {/* Editorial Hero */}
       <section className="hero-block">
-        <div className="hero-eyebrow">本月累计跑量</div>
+        <div className="hero-eyebrow" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>本月累计跑量</span>
+          <button
+            type="button"
+            className="link-btn"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', letterSpacing: '0.02em' }}
+            onClick={onOpenPoster}
+          >
+            <ImageDown size={13} />
+            生成月报海报
+          </button>
+        </div>
         <div className="hero-number-row">
           <div className="hero-figure tabular">
             <span className="hero-value">{current.totalDistanceKm.toFixed(1)}</span>

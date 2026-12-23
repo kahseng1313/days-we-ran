@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Heatmap } from '../components/Heatmap'
+import { MultiMonthChart } from '../components/MultiMonthChart'
 import { RunListItem } from '../components/RunListItem'
 import { TreadmillVisuals } from '../components/TreadmillVisuals'
 import type { RunRecord, RunType } from '../types'
-import { getMonthEn, getMonthTitle } from '../utils/format'
+import { computeMilestones, getMonthEn, getMonthTitle } from '../utils/format'
 
 interface ArchiveViewProps {
   year: number
   month: number
   onChangeMonth: (delta: number) => void
+  onJumpMonth: (year: number, month: number) => void
   allRuns: RunRecord[]
   monthRuns: RunRecord[]
   onSelectRun: (run: RunRecord) => void
@@ -19,6 +21,7 @@ export function ArchiveView({
   year,
   month,
   onChangeMonth,
+  onJumpMonth,
   allRuns,
   monthRuns,
   onSelectRun,
@@ -34,6 +37,7 @@ export function ArchiveView({
   const yearKm = allRuns
     .filter((r) => r.runDate.startsWith(`${year}-`))
     .reduce((acc, r) => acc + r.distanceKm, 0)
+  const milestones = computeMilestones(allRuns)
 
   return (
     <div className="view-enter">
@@ -61,6 +65,30 @@ export function ArchiveView({
           <ChevronRight size={16} />
         </button>
       </div>
+
+      {/* Milestones Strip */}
+      <section className="metrics-strip" style={{ borderTop: '1px solid var(--rule)', marginBottom: '18px' }} aria-label="累计里程碑">
+        <div className="metric-item tabular">
+          <span className="metric-label">累计总程</span>
+          <span className="metric-value">{milestones.totalDistanceAllKm.toFixed(0)}</span>
+          <span className="metric-sub">km</span>
+        </div>
+        <div className="metric-item tabular">
+          <span className="metric-label">最长单次</span>
+          <span className="metric-value">{milestones.longestRunKm.toFixed(1)}</span>
+          <span className="metric-sub">km</span>
+        </div>
+        <div className="metric-item tabular">
+          <span className="metric-label">活跃天数</span>
+          <span className="metric-value">{milestones.activeDays}</span>
+          <span className="metric-sub">天</span>
+        </div>
+        <div className="metric-item tabular">
+          <span className="metric-label">最长连续</span>
+          <span className="metric-value">{milestones.bestStreakDays}</span>
+          <span className="metric-sub">天</span>
+        </div>
+      </section>
 
       {/* Heatmap */}
       <section className="section-block" style={{ paddingTop: 0 }}>
@@ -95,6 +123,20 @@ export function ArchiveView({
             <span className="section-meta">浅 → 深表示里程递增</span>
           </div>
         </div>
+      </section>
+
+      {/* Multi-month comparison */}
+      <section className="section-block">
+        <div className="section-head">
+          <h2 className="section-title">跨月进步</h2>
+          <span className="section-meta">点击柱子切换月份</span>
+        </div>
+        <MultiMonthChart
+          runs={allRuns}
+          endYear={year}
+          endMonth={month}
+          onSelectMonth={onJumpMonth}
+        />
       </section>
 
       {/* Non-GPS Treadmill Visual Graphics */}

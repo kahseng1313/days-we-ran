@@ -1,4 +1,6 @@
-import { Trash2, X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { toPng } from 'html-to-image'
+import { Download, Trash2, X } from 'lucide-react'
 import type { RunRecord } from '../types'
 import { formatDuration, formatPace, getDayParts, getSourceLabel } from '../utils/format'
 import { OutdoorMap } from './OutdoorMap'
@@ -7,10 +9,10 @@ interface RunDetailSheetProps {
   run: RunRecord | null
   onClose: () => void
   onDelete: (id: string) => void
+  onToast?: (msg: string) => void
 }
 
 function TreadmillCardGraphic({ run }: { run: RunRecord }) {
-  // Subtle deterministic bars representing pace cadence feel
   const bars = 24
   const seed = run.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
   return (
@@ -52,7 +54,10 @@ function TreadmillCardGraphic({ run }: { run: RunRecord }) {
   )
 }
 
-export function RunDetailSheet({ run, onClose, onDelete }: RunDetailSheetProps) {
+export function RunDetailSheet({ run, onClose, onDelete, onToast }: RunDetailSheetProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null)
+  const [exporting, setExporting] = useState(false)
+
   if (!run) return null
   const { full } = getDayParts(run.runDate)
 
@@ -63,13 +68,49 @@ export function RunDetailSheet({ run, onClose, onDelete }: RunDetailSheetProps) 
     }
   }
 
+  const handleSaveCard = async () => {
+    if (!cardRef.current) return
+    setExporting(true)
+    try {
+      const dataUrl = await toPng(cardRef.current, {
+        pixelRatio: 3,
+        cacheBust: true,
+        backgroundColor: '#F6F3ED',
+      })
+      const a = document.createElement('a')
+      a.href = dataUrl
+      a.download = `days-we-ran-${run.runDate}.png`
+      a.click()
+      onToast?.('已保存单次分享卡片')
+    } catch {
+      onToast?.('导出图片失败（户外地图瓦片可能受跨域限制，可先用月报海报）')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <div className="sheet-backdrop" onClick={onClose} role="dialog" aria-modal="true">
       <div className="sheet-panel" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-handle" />
 
-        <div className="section-head" style={{ marginBottom: '16px' }}>
-          <div>
+        <div className="section-head" style={{ marginBottom: '12px' }}>
+          <span className="section-meta">单次跑步详情</span>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭详情">
+            <X size={16} />
+          </button>
+        </div>
+
+        {/* Shareable Card Area */}
+        <div
+          ref={cardRef}
+          style={{
+            background: '#F6F3ED',
+            borderRadius: '14px',
+            padding: '6px 2px 12px',
+          }}
+        >
+          <div style={{ marginBottom: '12px' }}>
             <div style={{ fontSize: '12px', color: 'var(--ink-tertiary)' }}>{full}</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
               <span className="month-title" style={{ fontSize: '18px' }}>
@@ -89,90 +130,101 @@ export function RunDetailSheet({ run, onClose, onDelete }: RunDetailSheetProps) 
             </div>
           </div>
 
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭详情">
-            <X size={16} />
-          </button>
-        </div>
+          <div style={{ marginBottom: '16px' }}>
+            <div className="hero-figure tabular">
+              <span className="hero-value" style={{ fontSize: '48px' }}>
+                {run.distanceKm.toFixed(2)}
+              </span>
+              <span className="hero-unit">km</span>
+            </div>
+          </div>
 
-        {/* Big Distance */}
-        <div style={{ marginBottom: '18px' }}>
-          <div className="hero-figure tabular">
-            <span className="hero-value" style={{ fontSize: '48px' }}>
-              {run.distanceKm.toFixed(2)}
-            </span>
-            <span className="hero-unit">km</span>
+          <div
+            className="metrics-strip"
+            style={{ borderTop: '1px solid var(--rule)', marginBottom: '16px' }}
+          >
+            <div className="metric-item tabular">
+              <span className="metric-label">时长</span>
+              <span className="metric-value" style={{ fontSize: '17px' }}>
+                {formatDuration(run.durationSec)}
+              </span>
+            </div>
+            <div className="metric-item tabular">
+              <span className="metric-label">配速</span>
+              <span className="metric-value" style={{ fontSize: '17px' }}>
+                {formatPace(run.paceSecPerKm)}
+              </span>
+            </div>
+            <div className="metric-item tabular">
+              <span className="metric-label">步数</span>
+              <span className="metric-value" style={{ fontSize: '17px' }}>
+                {run.steps ? run.steps.toLocaleString('zh-CN') : '—'}
+              </span>
+            </div>
+            <div className="metric-item tabular">
+              <span className="metric-label">消耗</span>
+              <span className="metric-value" style={{ fontSize: '17px' }}>
+                {run.calories ? `${run.calories}` : '—'}
+              </span>
+              {run.calories ? <span className="metric-sub">kcal</span> : null}
+            </div>
           </div>
-        </div>
 
-        {/* 4 Key Stats */}
-        <div
-          className="metrics-strip"
-          style={{ borderTop: '1px solid var(--rule)', marginBottom: '18px' }}
-        >
-          <div className="metric-item tabular">
-            <span className="metric-label">时长</span>
-            <span className="metric-value" style={{ fontSize: '17px' }}>
-              {formatDuration(run.durationSec)}
-            </span>
-          </div>
-          <div className="metric-item tabular">
-            <span className="metric-label">配速</span>
-            <span className="metric-value" style={{ fontSize: '17px' }}>
-              {formatPace(run.paceSecPerKm)}
-            </span>
-          </div>
-          <div className="metric-item tabular">
-            <span className="metric-label">步数</span>
-            <span className="metric-value" style={{ fontSize: '17px' }}>
-              {run.steps ? run.steps.toLocaleString('zh-CN') : '—'}
-            </span>
-          </div>
-          <div className="metric-item tabular">
-            <span className="metric-label">消耗</span>
-            <span className="metric-value" style={{ fontSize: '17px' }}>
-              {run.calories ? `${run.calories}` : '—'}
-            </span>
-            {run.calories ? <span className="metric-sub">kcal</span> : null}
-          </div>
-        </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '12px' }}>
+            {run.gpxTrack && run.gpxTrack.length >= 2 && <OutdoorMap track={run.gpxTrack} />}
 
-        {/* Visual Media Section */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '18px' }}>
-          {run.gpxTrack && run.gpxTrack.length >= 2 && <OutdoorMap track={run.gpxTrack} />}
-
-          {run.photoDataUrl && (
-            <div className="photo-preview-wrap">
-              <img src={run.photoDataUrl} alt="跑步机仪表盘照片凭证" />
-              <div className="photo-preview-bar">
-                <span>仪表盘留档</span>
-                {run.photoSizeLabel && <span className="tabular">{run.photoSizeLabel}</span>}
+            {run.photoDataUrl && (
+              <div className="photo-preview-wrap">
+                <img src={run.photoDataUrl} alt="跑步机仪表盘照片凭证" />
+                <div className="photo-preview-bar">
+                  <span>仪表盘留档</span>
+                  {run.photoSizeLabel && <span className="tabular">{run.photoSizeLabel}</span>}
+                </div>
               </div>
+            )}
+
+            {!run.gpxTrack?.length && !run.photoDataUrl && <TreadmillCardGraphic run={run} />}
+          </div>
+
+          {run.note && (
+            <div
+              className="paper-panel-inset"
+              style={{
+                fontFamily: 'var(--font-serif-cn)',
+                fontSize: '13.5px',
+                color: 'var(--ink-secondary)',
+                lineHeight: 1.7,
+              }}
+            >
+              “{run.note}”
             </div>
           )}
 
-          {!run.gpxTrack?.length && !run.photoDataUrl && <TreadmillCardGraphic run={run} />}
-        </div>
-
-        {/* Note */}
-        {run.note && (
           <div
-            className="paper-panel-inset"
             style={{
-              marginBottom: '18px',
-              fontFamily: 'var(--font-serif-cn)',
-              fontSize: '14px',
-              color: 'var(--ink-secondary)',
-              lineHeight: 1.7,
+              marginTop: '12px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              fontSize: '10px',
+              color: 'var(--ink-tertiary)',
+              letterSpacing: '0.06em',
             }}
           >
-            “{run.note}”
+            <span>我们跑过的日子</span>
+            <span style={{ fontFamily: 'var(--font-display)', fontStyle: 'italic' }}>days we ran</span>
           </div>
-        )}
+        </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        {/* Footer Actions */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '10px', gap: '10px' }}>
           <button type="button" className="btn-ghost-danger" onClick={handleDelete}>
             <Trash2 size={14} />
             删除记录
+          </button>
+
+          <button type="button" className="btn-secondary" disabled={exporting} onClick={handleSaveCard}>
+            <Download size={14} />
+            {exporting ? '生成中…' : '保存卡片 PNG'}
           </button>
         </div>
       </div>
