@@ -3,6 +3,7 @@ import { CalendarDays, Compass, PlusCircle, User } from 'lucide-react'
 import { AuthSheet } from './components/AuthSheet'
 import { MonthlyPosterSheet } from './components/MonthlyPosterSheet'
 import { RunDetailSheet } from './components/RunDetailSheet'
+import { SplashScreen } from './components/SplashScreen'
 import { DEFAULT_PROFILE, SEED_RUNS } from './data/seedRuns'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import {
@@ -64,6 +65,7 @@ export function App() {
   })
   const [selectedRun, setSelectedRun] = useState<RunRecord | null>(null)
   const [posterOpen, setPosterOpen] = useState(false)
+  const [showSplash, setShowSplash] = useState(true)
   const [toast, setToast] = useState<string | null>(null)
 
   const showToast = useCallback((msg: string) => {
@@ -322,6 +324,7 @@ export function App() {
             onUpdateProfile={handleUpdateProfile}
             onSimulateSync={handleAddRun}
             onResetDemo={handleResetDemo}
+            onReplaySplash={() => setShowSplash(true)}
             onSignOut={handleSignOut}
             onToast={showToast}
           />
@@ -387,6 +390,8 @@ export function App() {
         groupName={profile.groupName}
         onToast={showToast}
       />
+
+      {showSplash && <SplashScreen onFinish={() => setShowSplash(false)} />}
 
       {toast && (
         <div className="toast" role="status" aria-live="polite">

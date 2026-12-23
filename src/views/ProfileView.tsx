@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Copy, Download, LogOut, RefreshCw, RotateCcw, Send } from 'lucide-react'
+import { Copy, Download, LogOut, Play, RefreshCw, RotateCcw, Send } from 'lucide-react'
 import { isSupabaseConfigured, syncEndpointUrl } from '../lib/supabase'
 import type { ProfileSettings, RunRecord } from '../types'
 import { toDateKey } from '../utils/format'
@@ -12,6 +12,7 @@ interface ProfileViewProps {
   onUpdateProfile: (next: ProfileSettings) => void
   onSimulateSync: (run: RunRecord) => void
   onResetDemo: () => void
+  onReplaySplash: () => void
   onSignOut?: () => void
   onToast: (msg: string) => void
 }
@@ -24,6 +25,7 @@ export function ProfileView({
   onUpdateProfile,
   onSimulateSync,
   onResetDemo,
+  onReplaySplash,
   onSignOut,
   onToast,
 }: ProfileViewProps) {
@@ -303,6 +305,15 @@ export function ProfileView({
               </button>
             )}
           </div>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ width: '100%', marginTop: '10px' }}
+            onClick={onReplaySplash}
+          >
+            <Play size={14} />
+            重播启动品牌动画
+          </button>
         </div>
       </section>
     </div>

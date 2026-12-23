@@ -959,6 +959,202 @@ button {
   font-size: 13px;
 }
 
+/* Brand Splash Screen */
+.splash-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse 90% 60% at 50% 42%, rgba(255, 255, 255, 0.7) 0%, rgba(246, 243, 237, 0) 70%),
+    var(--bg-paper);
+  padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom);
+  transition: opacity 480ms cubic-bezier(0.22, 1, 0.36, 1), transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  cursor: pointer;
+}
+
+.splash-screen.leaving {
+  opacity: 0;
+  transform: scale(1.025);
+  pointer-events: none;
+}
+
+.splash-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  transform: translateY(-10px);
+}
+
+.splash-mark {
+  width: 176px;
+  height: auto;
+  overflow: visible;
+}
+
+.splash-horizon {
+  transform-origin: center;
+  transform: scaleX(0);
+  opacity: 0;
+  animation: splashHorizon 750ms cubic-bezier(0.22, 1, 0.36, 1) 120ms forwards;
+}
+
+@keyframes splashHorizon {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.splash-path {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: splashDraw 950ms cubic-bezier(0.22, 1, 0.36, 1) 220ms forwards;
+}
+
+@keyframes splashDraw {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.splash-dot-start {
+  opacity: 0;
+  transform-origin: 28px 70px;
+  transform: scale(0.4);
+  animation: splashPop 380ms cubic-bezier(0.22, 1, 0.36, 1) 120ms forwards;
+}
+
+.splash-dot-end {
+  opacity: 0;
+  transform-origin: 152px 20px;
+  transform: scale(0.4);
+  animation: splashPop 400ms cubic-bezier(0.22, 1, 0.36, 1) 1050ms forwards;
+}
+
+@keyframes splashPop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.splash-dot-ripple {
+  opacity: 0;
+  transform-origin: 152px 20px;
+  transform: scale(0.8);
+  animation: splashRipple 950ms cubic-bezier(0.22, 1, 0.36, 1) 1120ms forwards;
+}
+
+@keyframes splashRipple {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  20% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.4);
+  }
+}
+
+.splash-wordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.splash-cn {
+  font-family: var(--font-serif-cn);
+  font-size: 24px;
+  font-weight: 500;
+  color: var(--ink-primary);
+  letter-spacing: 0.22em;
+  text-indent: 0.22em;
+  opacity: 0;
+  transform: translateY(10px);
+  animation: splashTitle 750ms cubic-bezier(0.22, 1, 0.36, 1) 620ms forwards;
+}
+
+@keyframes splashTitle {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+    letter-spacing: 0.28em;
+    text-indent: 0.28em;
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    letter-spacing: 0.14em;
+    text-indent: 0.14em;
+  }
+}
+
+.splash-en {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 15px;
+  color: var(--ink-tertiary);
+  letter-spacing: 0.08em;
+  opacity: 0;
+  transform: translateY(6px);
+  animation: splashSub 650ms cubic-bezier(0.22, 1, 0.36, 1) 880ms forwards;
+}
+
+@keyframes splashSub {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.splash-hint {
+  position: absolute;
+  bottom: calc(env(safe-area-inset-bottom) + 34px);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--ink-tertiary);
+  opacity: 0;
+  animation: splashSub 500ms ease 900ms forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-horizon,
+  .splash-path,
+  .splash-dot-start,
+  .splash-dot-end,
+  .splash-dot-ripple,
+  .splash-cn,
+  .splash-en,
+  .splash-hint {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+  }
+}
+
 @media (max-width: 390px) {
   .metrics-strip {
     grid-template-columns: repeat(2, 1fr);
